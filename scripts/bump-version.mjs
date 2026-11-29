@@ -10,7 +10,7 @@ export const versionSources = [
   { file: 'extension/ringo_sketchup_mcp/config.rb', pattern: /(VERSION = ')([^']+)(')/ },
   { file: 'extension/extension.json', pattern: /("version": ")([^"]+)(")/ },
   { file: 'README.md', pattern: /(badge\/version-)([0-9][^-]*)(-)/ },
-  { file: 'README.en.md', pattern: /(badge\/version-)([0-9][^-]*)(-)/ },
+  { file: 'README.zh-CN.md', pattern: /(badge\/version-)([0-9][^-]*)(-)/ },
 ];
 export async function readVersions(directory = root) {
   const pkg = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));

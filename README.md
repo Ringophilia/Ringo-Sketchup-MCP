@@ -2,11 +2,11 @@
 
 # Ringo SketchUp MCP
 
-**中文** · [English](README.en.md)
+**English** · [中文](README.zh-CN.md)
 
-**让 AI 走进你的 SketchUp：查询、建模、编辑，再亲眼看看结果。**
+**Bring AI into SketchUp: inspect models, build geometry, edit safely, and verify visually.**
 
-一座连接 MCP Agent 与桌面 SketchUp 的本地桥梁：通用、安全、可撤销。
+A local stdio MCP bridge connecting desktop SketchUp with MCP agents — generic, safe, and undoable.
 
 [![CI](https://github.com/Ringophilia/Ringo-Sketchup-MCP/actions/workflows/check.yml/badge.svg)](https://github.com/Ringophilia/Ringo-Sketchup-MCP/actions/workflows/check.yml)
 [![Version](https://img.shields.io/badge/version-2.0.0-2f81f7)](CHANGELOG.md)
@@ -15,7 +15,7 @@
 [![SketchUp](https://img.shields.io/badge/SketchUp-Desktop-005f9e)](docs/compatibility.md)
 [![MCP](https://img.shields.io/badge/MCP-stdio-8a63d2)](https://modelcontextprotocol.io/)
 
-[快速开始](#-快速开始) · [接入 Agent](#-接入你的-agent) · [工具一览](#-工具一览) · [多开实例](#-同时驱动多个-sketchup) · [安全边界](#-安全与运行边界) · [常见问题](#-常见问题)
+[Quick Start](#-quick-start) · [Connect Your Agent](#-connect-your-agent) · [Tools](#-tools-prompts--resources) · [Multi-Instance](#-driving-multiple-sketchup-instances) · [Security](#-security--runtime-boundaries) · [FAQ](#-faq)
 
 </div>
 
@@ -23,129 +23,145 @@
 
 ![Ringo SketchUp MCP Demo](docs/assets/demo.gif)
 
-> 💬 *"先确认当前 SketchUp 模型。创建一个 1200 × 600 × 30 毫米的桌面，底部离地 720 毫米；再做四条 40 × 40 毫米的桌腿，起好名字，最后调整相机把视图给我看看。"*
+> 💬 *"Check the active SketchUp model first. Build a 1200 × 600 × 30 mm tabletop at Z = 720 mm, add four 40 × 40 mm legs with clear names, then frame the camera and show me the view."*
 >
-> 只要说一句话，Agent 就会依次调用 `model_get_info` → `entity_create_box` ×5 → `camera_set` → `view_capture`，在你的 SketchUp 里搭出这张桌子，再把截图带回对话。
+> From one prompt, the agent calls `model_get_info` → `entity_create_box` ×5 → `camera_set` → `view_capture`, builds the table in SketchUp, and brings the rendered PNG back into the chat.
 
-## ✨ 亮点
+## ✨ Highlights
 
 <table>
 <tr>
 <td width="50%" valign="top">
 
-### 🧩 通用工具，不写死模型
-37 个类型化工具，覆盖查询、几何创建、变换、材质、标签、相机、场景、导出等操作。桌子、房子、零件都使用同一套 API，不需要为某个特定模型改服务器代码。
+### 🧩 Generic Typed Tools
+37 typed tools covering queries, geometry creation, transforms, materials, tags, cameras, scenes, snapshots, and export. Tables, buildings, and mechanical parts share one API — no model-specific server hacks.
 
 </td>
 <td width="50%" valign="top">
 
-### 👀 让 AI 看得见
-`view_capture` 不用指定保存路径，直接把 PNG 作为 MCP 图片返回。Agent 建完模型可以自己检查结果，发现问题再修改。
+### 👀 Visual Verification
+`view_capture` requires no file path and returns a PNG directly as MCP image content so the agent can inspect and refine its own work.
 
 </td>
 </tr>
 <tr>
 <td valign="top">
 
-### ↩️ 一切皆可撤销
-每次修改都是一个 SketchUp Undo 事务。`batch_run` 把最多 100 步操作合成一次撤销，中间任一步失败就整体回滚。
+### ↩️ Everything Is Undoable
+Every write executes inside a readable SketchUp Undo transaction (`MCP: Create Box`, etc.). `batch_run` groups up to 100 steps into one atomic undo operation with step-level progress streaming, rolling back completely if any step fails.
 
 </td>
 <td valign="top">
 
-### 🎯 不会改错地方
-`persistent_id`、完整实例路径、模型会话与编辑上下文共同守护每一次修改。共享组件的引用有歧义时直接拒绝，锁定的祖先也受到保护。
+### 🎯 Reference & Context Guards
+`persistent_id`, full instance paths, model session IDs, and `active_path` guards protect every edit. Ambiguous shared-component IDs and locked ancestors are rejected before mutating.
 
 </td>
 </tr>
 <tr>
 <td valign="top">
 
-### 🔒 默认安全
-只监听 `127.0.0.1`，每个请求都要校验随机 token。任意 Ruby 执行默认关闭；日志不记录 token、参数或代码。
+### 🔒 Secure by Default
+Listens only on `127.0.0.1` and authenticates every request with a random token. Arbitrary Ruby execution is disabled by default; logs never record tokens, parameters, or code.
 
 </td>
 <td valign="top">
 
-### 🪟 多开不打架
-用 profile 给每个 SketchUp 分配独立的端口、token 和 MCP 服务名，两个项目可以同时由 AI 驱动，互不串线。
+### 🪟 Multi-Instance Isolation
+Assign each SketchUp window its own profile (port, token, config file, and generated MCP server name) so multiple projects can be driven by AI simultaneously without interfering with each other.
 
 </td>
 </tr>
 </table>
 
-## 🏗 工作原理
+## 🏗 Architecture
 
 ```mermaid
 flowchart LR
     A["🤖 MCP Agent<br/>ChatGPT · Codex · Claude<br/>Cursor · VS Code"]
-    B["⚙️ Node.js MCP 服务<br/>参数校验 · 模型绑定<br/>图片返回 · 进度"]
-    C["💎 SketchUp Ruby 扩展<br/>UI 线程任务队列<br/>Undo 事务 · 引用解析"]
-    D[("🏠 SketchUp 模型")]
+    B["⚙️ Node.js MCP Server<br/>Zod Validation · Model Guard<br/>Images · Prompts · Resources"]
+    C["💎 SketchUp Ruby Extension<br/>Time-Budgeted UI Queue<br/>Undo · Progress · Refs"]
+    D[("🏠 SketchUp Model")]
     A -- "stdio · MCP" --> B
     B -- "TCP 127.0.0.1<br/>JSON-RPC + token" --> C
     C --> D
 ```
 
-- **Node 层**负责标准 MCP 协议：用 zod 校验全部参数，记住最近读取的模型会话，并把截图转换成 MCP 图片。
-- **Ruby 层**运行在 SketchUp 内部：用非阻塞 I/O 接收请求，在 UI 线程上按队列执行，每次修改都包在 Undo 事务中。
-- 两层通过带认证的回环 JSON-RPC 通信，协议主版本独立演进，次版本差异通过 capabilities 协商。
+- **Node layer**: Implements standard MCP over stdio, validates parameters with Zod v4, tracks the active model session, streams progress notifications, converts captures into MCP images, and exposes Prompts and Resources.
+- **Ruby layer**: Runs inside desktop SketchUp using non-blocking loopback I/O, drains queued tasks on a 30 ms UI tick budget, and wraps every write in an Undo transaction.
+- Both layers communicate over authenticated loopback JSON-RPC; major protocol versions evolve independently while minor differences are negotiated via capabilities.
 
-## 📋 环境要求
+## 📋 Requirements
 
-| 项目 | 要求 |
+| Component | Requirement |
 |---|---|
-| SketchUp | 桌面版，推荐 2021 及以上（网页版、iPad 版不适用） |
-| 操作系统 | Windows ✅ 已在 SketchUp 26.2.243 上完成实机回归<br/>macOS 🧪 安装路径、CI 与 Ruby 实现共用，**尚未完成实机验收** |
-| Node.js | [22 或 24 LTS](https://nodejs.org/) |
-| AI 客户端 | 任意支持 stdio MCP 的客户端 |
+| SketchUp | Desktop edition, 2021+ recommended (Web / iPad editions are not supported) |
+| OS | Windows ✅ verified live on SketchUp 26.2.243<br/>macOS 🧪 shared Ruby implementation, path tests & CI; **physical macOS host acceptance pending** |
+| Node.js | [22 or 24 LTS](https://nodejs.org/) |
+| MCP Client | Any stdio MCP client |
 
-## 🚀 快速开始
+## 🚀 Quick Start
 
-**1. 准备环境**：安装桌面 SketchUp 和 Node.js，并**先启动一次 SketchUp**，让它生成用户插件目录。
+**1. Prepare SketchUp & Node.js**: Install desktop SketchUp and Node.js 22/24, and **launch SketchUp once** so its user Plugins directory is created.
 
-**2. 一键安装（发布后可直接 `npx`，或克隆仓库本地安装）**
+**2. One-step setup (via `npx` once published, or from a local clone)**
 
 ```sh
-# 方式 A：免克隆安装（发布到 npm 后可用）
+# Option A: zero-clone setup (available once published to npm)
 npx @ringo/sketchup-mcp setup
 
-# 方式 B：克隆仓库安装
+# Option B: clone and install locally
 git clone https://github.com/Ringophilia/Ringo-Sketchup-MCP.git
 cd Ringo-Sketchup-MCP
 npm run setup
 ```
 
-> Windows 也可以直接双击 `setup.cmd`；macOS 可以在终端运行 `sh setup.command`。
+> On Windows you can also double-click `setup.cmd`; on macOS run `sh setup.command`.
 
-安装脚本会完成：安装依赖 → 构建服务 → 备份并安装扩展 → 生成本机客户端配置。Ruby 脚本执行默认关闭，普通建模和图片预览都不需要它。
+The installer installs dependencies, builds the server (when running from source), backs up any previous extension files, installs the Ruby extension, and generates credential-free client configuration snippets. Arbitrary Ruby execution remains **off** by default — normal modeling and image capture do not need it.
 
-**3. 重启 SketchUp，接入 Agent，运行体检**
+**3. Restart SketchUp, connect your agent, and run doctor**
 
 ```sh
-npm run doctor
+npx @ringo/sketchup-mcp doctor   # or: npm run doctor
 ```
 
-doctor 会逐项检查构建、配置、扩展文件、实时连接和版本匹配，任何一项失败都会给出下一步操作建议。
+`doctor` checks the build, configuration, extension files, live bridge connection, and version match, suggesting next steps if anything fails.
 
-**4. 说出第一句话**
+**4. Send your first prompt**
 
-> 使用 sketchup MCP，先调用 `model_get_info` 告诉我当前模型，然后用 `view_capture` 看看当前视图。
+> Using sketchup MCP, call `model_get_info` to check the current model, then call `view_capture` to inspect the viewport.
 
-能看到截图，就说明一切就绪 🎉。更多建模示例见 [使用指南](docs/usage.md)。
+If you see a screenshot back in the chat, everything is ready 🎉. See the [Prompt Library](docs/prompts.md) and [Usage Guide](docs/usage.md) for more examples.
 
-## 🔌 接入你的 Agent
+## 🔌 Connect Your Agent
 
-`npm run setup`（或 `npm run config:agents`）会在 `.agent-config/` 下生成配置片段。片段中使用**绝对路径**，路径含空格或中文也没问题，并且**不包含 token**。
+`npm run setup` (or `npm run config:agents`) generates configuration snippets under `.agent-config/` (source checkout) or your persistent config directory (`npx` mode). Snippets use **absolute paths** (spaces and Unicode characters are supported) and **contain no tokens**.
 
-| 生成文件 | 适用客户端 |
+| Generated File | Supported Clients |
 |---|---|
-| `codex.toml` | ChatGPT 桌面版、Codex CLI、Codex IDE 扩展 |
-| `mcp.json` | Claude Desktop、Claude Code、Cursor 等使用 `mcpServers` 的客户端 |
+| `codex.toml` | ChatGPT Desktop, Codex CLI, Codex IDE extension |
+| `mcp.json` | Claude Desktop, Claude Code, Cursor, and other `mcpServers` clients |
 | `vscode.json` | VS Code / GitHub Copilot |
 
 <details>
-<summary><b>配置示例（mcp.json）</b></summary>
+<summary><b>Example snippet (mcp.json)</b></summary>
+
+```json
+{
+  "mcpServers": {
+    "sketchup": {
+      "command": "npx",
+      "args": ["-y", "@ringo/sketchup-mcp"],
+      "env": {
+        "SKETCHUP_MCP_CONFIG": "/absolute/path/to/RingoSketchUpMCP/config.json"
+      }
+    }
+  }
+}
+```
+
+Or when running from a local source build:
 
 ```json
 {
@@ -160,174 +176,175 @@ doctor 会逐项检查构建、配置、扩展文件、实时连接和版本匹�
 
 </details>
 
-各客户端的详细导入步骤，以及网页版、云端 Agent 的接入边界，见 [Agent 接入指南](docs/agents.md)。
+See [docs/agents.md](docs/agents.md) for client-specific import instructions and desktop vs. cloud agent boundaries.
 
-> **能列出工具 ≠ 已连上 SketchUp。** 只有 `bridge_status` 调用成功，才说明 Node 服务已经和 SketchUp 握手。
+> **Listing tools ≠ connected to SketchUp.** The Node server has handshaken with SketchUp only when `bridge_status` succeeds.
 
-## 🧰 工具一览
+## 🧰 Tools, Prompts & Resources
 
-| 类别 | 工具 |
+| Category | Capabilities |
 |---|---|
-| 🩺 状态与模型 | `bridge_status` · `model_get_info` · `model_stats` |
-| 🔍 查询与选择 | `entity_list` · `entity_inspect` · `selection_get` · `selection_set` |
-| 🧱 几何创建 | `entity_create_box` · `entity_create_cylinder` · `entity_create_mesh` · `entity_extrude` |
-| ✏️ 编辑 | `entity_transform` · `entity_update` · `entity_delete` · `entity_duplicate` · `entity_group` · `entity_make_unique` |
-| 🎨 材质与标签 | `entity_set_material` · `materials_list` · `materials_set` · `tags_list` · `tags_set` |
-| 🎥 相机与场景 | `camera_get` · `camera_set` · `scenes_list` · `scenes_set` |
-| 🔁 事务与比较 | `batch_run` · `model_undo` · `model_redo` · `model_snapshot` · `model_diff` |
-| 🖼 图片与文件 | `view_capture` · `view_export` · `model_save` · `model_export` · `scene_clear` |
-| 🧪 高级 API | `sketchup_run_ruby`（默认关闭） |
+| 🩺 Status & Model | `bridge_status` · `model_get_info` · `model_stats` |
+| 🔍 Query & Selection | `entity_list` · `entity_inspect` · `selection_get` · `selection_set` |
+| 🧱 Geometry | `entity_create_box` · `entity_create_cylinder` · `entity_create_mesh` · `entity_extrude` |
+| ✏️ Editing | `entity_transform` · `entity_update` · `entity_delete` · `entity_duplicate` · `entity_group` · `entity_make_unique` |
+| 🎨 Materials & Tags | `entity_set_material` · `materials_list` · `materials_set` · `tags_list` · `tags_set` |
+| 🎥 Camera & Scenes | `camera_get` · `camera_set` · `scenes_list` · `scenes_set` |
+| 🔁 Transactions & Diff | `batch_run` · `model_undo` · `model_redo` · `model_snapshot` · `model_diff` |
+| 🖼 Views & Files | `view_capture` · `view_export` · `model_save` · `model_export` · `scene_clear` |
+| 🧪 Advanced API | `sketchup_run_ruby` (disabled by default; isolated per-call evaluation context) |
+| 💡 Prompt & Resources | Prompt `sketchup-modeling-workflow` · Resources `sketchup://model/info`, `sketchup://materials` |
 
-每个工具都带有可读的 `title` 并声明了 `outputSchema`，调用会返回 `structuredContent`（成功时包含数据、警告、任务 ID、执行耗时和排队耗时；失败时给出明确的错误码）。`view_export` 生成的图片不超过 4 MiB 时，也会附带返回图片内容。此外服务还提供工作流 Prompt `sketchup-modeling-workflow`，以及只读 Resources `sketchup://model/info` 和 `sketchup://materials`。
+Every tool declares a readable `title` and `outputSchema`, returning `structuredContent` (data, warnings, task ID, execution duration, and queue duration on success; explicit error codes on failure). `view_export` also returns image content when the exported image is 4 MiB or smaller.
 
 <details>
-<summary><b>📐 模型操作约定（给 Agent 和开发者的要点）</b></summary>
+<summary><b>📐 Model Operation Conventions (for Agents and Developers)</b></summary>
 
 <br/>
 
-- **先读再改**：首次修改前调用 `model_get_info`（或读取 `sketchup://model/info`）。服务会记住模型会话，并为后续修改自动补上 `model_id`；切换模型后需要重新读取。创建、选择、分组这类依赖编辑上下文的操作还会检查 `active_path`。
-- **单位**：输入和输出默认都是毫米。`entity_create_cylinder` 使用随 `unit` 换算的 `radius` / `height`（旧字段 `radius_mm` / `height_mm` 仅作毫米兼容保留，不可与新字段混用）。创建和增量变换使用父容器坐标；返回的 `transform` 是世界变换（列主序，平移使用请求的单位）。`matrix` 输入会替换局部变换，不要直接复用世界矩阵。
-- **嵌套与共享**：嵌套实体使用完整 `path` 引用；`parent: {path: [...]}` 指定在哪个容器里创建。共享组件的同一个 ID 可能对应多个路径，这种情况下必须显式提供路径。修改共享定义会影响所有实例；想要独立修改，先对祖先调用 `entity_make_unique`，再重新查询。
-- **批量**：`batch_run` 复用单个工具的参数校验和默认值，所有步骤在同一个 Undo 事务中执行，任一步失败就整体回滚。
-- **大模型分页与上限**：`entity_list` 默认取到一页就返回，`total_exact: false` 表示总数只是下界，沿 `next_offset` 继续翻页；需要精确总数时传 `include_total: true`，遇到数量上限或约 500 ms 的遍历预算时会返回 `truncated: true`。`selection_get`、`materials_list`、`tags_list` 同样支持 `limit` / `offset` 分页与 `next_offset`；`model_diff` 会按每类 `limit`（默认 500）限制返回条目并给出 `counts` 与 `truncated`。
-- **覆盖保护**：保存和导出默认不覆盖已有文件，需要显式设置 `overwrite: true`。
+- **Read before writing**: Call `model_get_info` (or read `sketchup://model/info`) before the first mutation. The server remembers the model session and automatically fills in `model_id` for subsequent writes; re-read after switching models. Context-dependent operations such as create, select, and group also check `active_path`.
+- **Units**: Inputs and outputs default to millimeters. `entity_create_cylinder` accepts unit-aware `radius` / `height` (`radius_mm` / `height_mm` are kept as deprecated millimeter aliases and cannot be mixed with the new fields). Creation and incremental transforms use parent coordinates; returned `transform` is a column-major world matrix with translation in the requested unit. `matrix` replaces the local transform — do not pass a world matrix directly.
+- **Nesting & shared components**: Nested entities use full `path` references; `parent: {path: [...]}` targets a container for creation. Shared components can have multiple paths for the same ID, in which case an explicit path is required. Editing a shared definition affects all instances; to edit one instance independently, call `entity_make_unique` on the ancestor first, then re-query.
+- **Batches**: `batch_run` reuses single-tool validation and defaults. All steps run in one Undo transaction and roll back completely if any step fails.
+- **Large-model pagination & limits**: `entity_list` returns after collecting one page; `total_exact: false` means `total` is only a lower bound, so keep paging with `next_offset`. Pass `include_total: true` when an exact total is needed; `truncated: true` is returned if scan limits or the ~500 ms traversal budget is hit. `selection_get`, `materials_list`, and `tags_list` also support `limit` / `offset` pagination with `next_offset`; `model_diff` bounds each category by `limit` (default 500) and reports `counts` and `truncated`.
+- **Overwrite protection**: Saving and exporting do not overwrite existing files by default; pass `overwrite: true` explicitly when needed.
 
-更多示例见 [使用指南](docs/usage.md)。
+See the [Usage Guide](docs/usage.md) for more examples.
 
 </details>
 
-## 🪟 同时驱动多个 SketchUp
+## 🪟 Driving Multiple SketchUp Instances
 
-每个 profile 拥有独立的端口、token、配置文件和 MCP 服务名，两个 SketchUp 不会再争用 `9876` 端口。
+Each profile gets its own port, token, config file, and MCP server name so two SketchUp windows never fight over port `9876`.
 
 ```sh
 npm run setup -- --profile project-a --name "Project A" --port 9876
 npm run setup -- --profile project-b --name "Project B" --port 9877
 ```
 
-1. 把 `.agent-config/project-a/` 和 `.agent-config/project-b/` 中的服务合并到客户端配置里，得到 `sketchup-project-a` 和 `sketchup-project-b` 两个服务。
-2. 在每个 SketchUp 窗口中打开 **Extensions → Ringo SketchUp MCP → Select Profile**，选择对应的 profile（选择会写入 SketchUp 偏好设置并在重启后保持）。也可在扩展菜单开启 **Auto-Select Free Profile on Conflict**，在端口冲突时自动选择空闲 profile 并通过状态栏提示当前端口与实例。
-3. 让 LLM 修改前先调用目标服务的 `bridge_status`，核对 `data.instance.profile_id` 和 `profile_name`。
+1. Merge the generated server entries from `.agent-config/project-a/` and `.agent-config/project-b/` into your MCP client configuration (`sketchup-project-a` and `sketchup-project-b`).
+2. In each SketchUp window, open **Extensions → Ringo SketchUp MCP → Select Profile** (persisted in SketchUp preferences across restarts), or enable **Auto-Select Free Profile on Conflict** in the same menu to pick a free profile automatically and show the active port/instance in the status bar.
+3. Have your LLM call `bridge_status` on the target server before editing to verify `data.instance.profile_id` and `profile_name`.
 
-> profile ID 只是你自定义的路由标签。各服务之间的 `model_id`、实体路径和快照不能互换，服务也不会根据前台窗口猜测目标。重复的端口会在安装时被直接拒绝。
+> A profile ID is simply your own routing label. `model_id`, entity paths, and snapshots are not interchangeable across servers, and the bridge never guesses the target from whichever window is in the foreground. Duplicate ports are rejected during setup.
 
-## 🔒 安全与运行边界
+## 🔒 Security & Runtime Boundaries
 
-| 方面 | 设计 |
+| Aspect | Design |
 |---|---|
-| 网络 | 只监听 `127.0.0.1`，内部 TCP 端口不是 HTTP 端点 |
-| 认证 | 握手和每个请求都校验随机 token（至少 32 位）；客户端配置中不包含 token |
-| 资源上限 | 最多 16 个客户端、128 个排队任务，单帧 4 MiB |
-| 排队保护 | 过期或已取消的任务不会执行；排队期间模型或编辑上下文发生变化时拒绝执行；不同客户端的取消请求互相隔离 |
-| Ruby 执行 | 默认关闭；开启后以本机用户权限运行，**只应对可信客户端开放** |
-| 日志 | 不记录 token、完整参数或 Ruby 代码 |
+| Network | Listens only on `127.0.0.1`; the internal TCP port is not an HTTP endpoint |
+| Authentication | Handshake and every request verify a random token (at least 32 characters); client configs never include tokens |
+| Resource Limits | Max 16 clients, 128 queued jobs, 4 MiB per frame |
+| Queue Guards | Expired or cancelled tasks are skipped; tasks are rejected if the model or edit context changes while queued; cancellations are isolated per client |
+| Ruby Execution | Disabled by default; when enabled, runs with local user permissions and **should only be exposed to trusted local clients** |
+| Logging | Never logs tokens, full parameters, or Ruby code |
 
-> ⚠️ **超时不等于操作没有执行。** 断线后服务不会自动重放修改。遇到超时，请先查看 `bridge_status` 中的最近任务和实际模型，再决定是否重试。正在运行的 Ruby 无法被安全地强制中止，不要提交可能无限循环的脚本。
+> ⚠️ **A timeout does not guarantee the operation did not run.** The bridge never replays writes after a disconnect. If a timeout occurs, inspect recent tasks in `bridge_status` and check the active model before retrying. Running Ruby scripts cannot be forcibly aborted safely — avoid submitting scripts that may loop infinitely.
 
-快照只保存容器和根实体的元数据（最多 10,000 项，保留最近 10 个），不做逐顶点的几何比较。
+Snapshots record container and root entity metadata only (up to 10,000 items, keeping the latest 10 snapshots) without per-vertex geometry diffing.
 
-## ⚙️ 配置
+## ⚙️ Configuration
 
-| 平台 | 默认配置文件 |
+| Platform | Default Config File |
 |---|---|
 | Windows | `%APPDATA%/RingoSketchUpMCP/config.json` |
 | macOS | `~/Library/Application Support/RingoSketchUpMCP/config.json` |
-| 自定义 | 通过环境变量 `SKETCHUP_MCP_CONFIG` 指定 |
+| Custom | Set via the `SKETCHUP_MCP_CONFIG` environment variable |
 
-可以用环境变量覆盖：`SKETCHUP_PORT`、`SKETCHUP_TOKEN`、`SKETCHUP_TIMEOUT_MS`、`SKETCHUP_ENABLE_RUBY_EVAL`。Node 端的请求超时也可以写在配置文件的 `timeout_ms` 中（单位毫秒，范围 100–600000，默认 60000），环境变量优先。
+Override settings with environment variables: `SKETCHUP_PORT`, `SKETCHUP_TOKEN`, `SKETCHUP_TIMEOUT_MS`, `SKETCHUP_ENABLE_RUBY_EVAL`. The Node request timeout can also be set via `timeout_ms` in the config file (in milliseconds, range 100–600000, default 60000); environment variables take precedence.
 
-> 从 Finder 启动的 Mac 应用通常不会继承 shell 环境变量，建议直接使用默认配置文件。
+> Mac apps launched from Finder usually do not inherit shell environment variables — using the default config file is recommended.
 
 <details>
-<summary><b>安装、升级与修复的更多选项</b></summary>
+<summary><b>More Setup, Upgrade & Repair Options</b></summary>
 
 ```sh
-npm run setup -- --year 2026              # 指定 SketchUp 版本（默认选择最新版本）
-npm run setup -- --plugins "/custom/Plugins"  # 自定义插件目录
-npm run setup -- --dry-run                # 只显示安装计划，不修改任何文件
-npm run setup -- --enable-ruby            # 开启完整 Ruby API（需要重启 SketchUp）
+npm run setup -- --year 2026                 # Target a specific SketchUp version (defaults to latest)
+npm run setup -- --plugins "/custom/Plugins" # Custom Plugins directory
+npm run setup -- --dry-run                   # Preview setup plan without modifying files
+npm run setup -- --enable-ruby               # Enable full Ruby API (requires SketchUp restart)
 ```
 
-- 升级会完整备份旧扩展（loader 与实现目录），安装失败时自动恢复扩展和原配置。备份位于配置目录下的 `backups/`，安装完成后会打印具体位置。
-- 移动项目目录或升级 Node 之后，重新运行 `npm run config:agents` 并更新客户端配置。
-- 已有开发环境也可以分步执行：`npm ci` → `npm run build` → `npm run install:extension` → `npm run config:agents`。
+- Upgrades back up the entire previous extension (loader and implementation directory) and roll back automatically if installation fails. Backups are stored under `backups/` in your config directory and printed when setup finishes.
+- After moving the repository or upgrading Node, re-run `npm run config:agents` and update your client configuration.
+- Existing dev setups can also run steps individually: `npm ci` → `npm run build` → `npm run install:extension` → `npm run config:agents`.
 
 ```sh
-npm run doctor                    # 完整体检
-npm run doctor -- --json          # 机器可读输出
-npm run doctor -- --offline       # 只检查安装文件，不能证明已连上 SketchUp
+npm run doctor                       # Full diagnostic check
+npm run doctor -- --json             # Machine-readable output
+npm run doctor -- --offline          # Checks installed files only (does not prove live connection)
 npm run doctor -- --profile project-a
 ```
 
-通过 Extension Manager 手动安装 RBZ 的用户没有安装记录，可以用 `--plugins PATH` 指定检查位置。
+Users who installed an RBZ manually through Extension Manager do not have an install receipt; pass `--plugins PATH` to specify where `doctor` should inspect.
 
 </details>
 
-## ❓ 常见问题
+## ❓ FAQ
 
-| 现象 | 处理方式 |
+| Symptom | Resolution |
 |---|---|
-| 首次修改提示先读取模型 | 调用 `model_get_info`，确认标题和路径后再继续 |
-| `-32007` 模型或编辑上下文变化 | 重新读取模型信息，重新确认目标 |
-| `-32008` 引用失效或有歧义 | 用 `entity_list` 重新查询完整路径，不要猜 ID |
-| `-32003` 超时或取消 | 查看 `bridge_status` 和实际模型，执行结果可能未知 |
-| `-32005` 结果或查询过大 | 缩小父级范围，降低深度或图片尺寸 |
-| 工具能列出但连不上 SketchUp | 打开桌面模型，确认扩展已启用，再运行 `npm run doctor` |
-| doctor 提示版本不一致 | 运行 `npm run setup`，然后重启 SketchUp |
-| doctor 提示认证失败 | 确认两端使用同一个配置目录，保留原 token，重启两端 |
+| First mutation asks to read the model | Call `model_get_info` to confirm the title and path before continuing |
+| `-32007` Model or edit context changed | Re-read `model_get_info` and re-confirm the target |
+| `-32008` Stale or ambiguous reference | Query full paths with `entity_list` instead of guessing IDs |
+| `-32003` Timeout or cancelled | Check `bridge_status` and the actual model; execution outcome may be unknown |
+| `-32005` Result or query too large | Narrow the parent `path`, reduce `max_depth`, or lower image resolution |
+| Tools listed, but SketchUp not connected | Open a desktop model, confirm the extension is enabled, and run `npm run doctor` |
+| `doctor` reports version mismatch | Run `npm run setup`, then restart SketchUp |
+| `doctor` reports authentication failure | Ensure both sides use the same config directory, keep the original token, and restart both |
 
-完整的排错表见 [使用指南 · 常见错误](docs/usage.md#常见错误)。
+For the full troubleshooting table, see [Usage Guide · Common Errors](docs/usage.md#常见错误).
 
-## 🧪 开发与验证
+## 🧪 Development & Verification
 
 ```sh
-npm run check            # 类型检查 + Biome lint + 构建 + Node 测试
-npm run lint             # TypeScript 类型检查 + Biome 检查
-npm run format           # 使用 Biome 格式化代码
-npm run test:coverage    # 带覆盖率报告运行 Node 测试
-npm run check:ruby       # Ruby 语法检查（可用 RUBY 指定解释器）
-npm run test:ruby        # Ruby 行为测试（需要 minitest）
-npm run package:rbz      # 生成 RBZ 和 SHA-256 摘要到 release/
+npm run check            # tsc --noEmit + Biome lint + tsc build + Node tests
+npm run lint             # TypeScript type-check + Biome lint check
+npm run format           # Format bin/src/test/scripts with Biome
+npm run test:coverage    # Node tests with coverage report
+npm run check:ruby       # Ruby syntax check (supports RUBY env override)
+npm run test:ruby        # Ruby contract tests (minitest; COVERAGE=1 for SimpleCov)
+npm run package:rbz      # Package release/ringo-sketchup-mcp-<version>.rbz + .sha256
 ```
 
 <details>
-<summary><b>实机回归脚本（需要运行中的 SketchUp，并使用一次性测试模型）</b></summary>
+<summary><b>Live SketchUp Regression Scripts (require running SketchUp and a disposable test model)</b></summary>
 
 ```sh
-npm run test:live          # 通用建模操作
-npm run test:references    # 嵌套、共享组件、锁定、上下文切换
-npm run test:performance   # 5000 实例大模型
+npm run test:live          # General modeling operations
+npm run test:references    # Nesting, shared components, locks, edit context switches
+npm run test:performance   # 5,000-instance large model benchmark
 node scripts/security-test.mjs
 ```
 
-这些脚本需要根编辑上下文并开启 Ruby。它们会创建并清理 QA 对象，但会改变 Undo 历史和模型的修改标记。
+These scripts require the root edit context and Ruby evaluation enabled. They create and clean up QA entities, though they will affect Undo history and the model's dirty state.
 
 </details>
 
-CI 覆盖 **Windows / macOS / Linux × Node 22 / 24**，以及 **Ruby 2.7 / 3.2 / 3.3** 的语法与行为测试，但不运行 SketchUp 图形宿主。RBZ 在 Windows 和 macOS 上通用，Node 服务仍然需要保留。
+CI covers **Windows / macOS / Linux × Node 22 / 24** and **Ruby 2.7 / 3.2 / 3.3** syntax and behavioral tests, without running the graphical SketchUp host. The RBZ extension works on both Windows and macOS; the Node server is still required.
 
-## 📚 文档
+## 📚 Documentation
 
-| 文档 | 内容 |
+| Document | Contents |
 |---|---|
-| [示例提示词库](docs/prompts.md) | 常用中英文建模、批量操作、分页与多实例提示词模板 |
-| [使用指南](docs/usage.md) | 建模示例、坐标与嵌套、批量操作、大模型查询、错误处理 |
-| [Agent 接入指南](docs/agents.md) | 各客户端的导入步骤与云端接入边界 |
-| [兼容策略](docs/compatibility.md) | 版本原则、能力降级、macOS 说明 |
-| [验证记录](docs/validation.md) | 每个版本的实机验收证据 |
-| [发布与签名指南](docs/publishing.md) | npm 发布、Tag 自动发版与 Trimble RBZ 签名步骤 |
-| [提升计划](docs/improvement-plan.md) | 已知问题与后续路线图 |
-| [更新日志](CHANGELOG.md) | 版本变更 |
+| [Prompt Library](docs/prompts.md) | Copy-pasteable bilingual modeling, batch, pagination, and multi-instance prompts |
+| [Usage Guide](docs/usage.md) | Modeling examples, coordinates & nesting, batching, large-model queries, error handling |
+| [Agent Setup](docs/agents.md) | Client configuration guides & desktop vs. cloud boundaries |
+| [Compatibility](docs/compatibility.md) | Protocol negotiation, capability fallbacks, macOS notes |
+| [Validation Notes](docs/validation.md) | First-hand test & live SketchUp regression evidence |
+| [Publishing & Signing](docs/publishing.md) | npm publishing, tag releases, Trimble RBZ signing |
+| [Improvement Plan](docs/improvement-plan.md) | Known findings and roadmap status |
+| [Changelog](CHANGELOG.md) | Release history |
 
-## 🤝 参与贡献
+## 🤝 Contributing
 
-欢迎提交 Issue、改进文档和发起 Pull Request，请先阅读 [贡献指南](CONTRIBUTING.md)。发现安全问题时，请通过 [私密漏洞报告](SECURITY.md) 联系，不要公开发布。
+Issues, documentation improvements, and Pull Requests are welcome — please read the [Contributing Guide](CONTRIBUTING.md) first. If you discover a security issue, report it privately via [Security Policy](SECURITY.md) rather than opening a public issue.
 
-项目原则：**工具保持通用**；**仅限回环通信**；**认证必选**；**Ruby 执行需要显式开启**。
+Project principles: **keep tools generic**; **loopback-only transport**; **mandatory authentication**; **explicit opt-in for Ruby evaluation**.
 
-## 📄 许可证
+## 📄 License
 
-[MIT License](LICENSE)：允许个人和商业使用，分发时请保留许可和版权声明。
+[MIT License](LICENSE): free for personal and commercial use; preserve the license and copyright notice when redistributing.
 
 <div align="center">
 <sub>Made with ☕ for designers who'd rather describe than click.</sub>

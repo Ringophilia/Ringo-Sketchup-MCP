@@ -57,7 +57,7 @@ test('npm pack dry-run includes runtime, extension and docs while excluding loca
     'extension/ringo_sketchup_mcp/operations.rb',
     'scripts/setup.mjs',
     'README.md',
-    'README.en.md',
+    'README.zh-CN.md',
     'LICENSE',
   ]) {
     assert.ok(paths.has(required), `npm pack missing ${required}`);

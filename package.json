@@ -16,7 +16,7 @@
     "docs/",
     "LICENSE",
     "README.md",
-    "README.en.md",
+    "README.zh-CN.md",
     "CHANGELOG.md"
   ],
   "description": "Local SketchUp MCP bridge for ChatGPT, Codex and other MCP agents on Windows and macOS",
